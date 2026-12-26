@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head >
+
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600&family=Nunito:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Nunito', sans-serif; color: #2d264b; line-height: 1.5; background-color: #E6E6FA; }
+        h1, h2, caption, th { font-family: 'Fredoka', sans-serif; color: #4b3f72; }
+        table { width: 100%; border-collapse: collapse; background-color: #fff; margin-top: 10px; }
+        th { background-color: #6a5acd; color: white; padding: 10px; border: 1px solid #b8b0d8; }
+        td { padding: 10px; border: 1px solid #b8b0d8; vertical-align: top; }
+        #output {
+            background-color: #141414;
+            border: 2px solid #0f0f0f;
+            padding: 15px;
+            height: 300px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            font-family: monospace;
+            font-size: 14px;
+            margin-bottom: 10px;
+            border-radius: 5px;
+        }
+    </style>
+    <meta charset="UTF-8">
+    <title>Audio Visualizer</title>
+</head>
+<body>
+    <input type="file" id="file" accept="audio/*">
+    <audio id="audio" controls></audio>
+    <canvas id="canvas" width="800" height="300"></canvas>
+
+    <script>
+        const file = document.getElementById("file");
+        const audio = document.getElementById("audio");
+        const canvas = document.getElementById("canvas");
+        const ctx = canvas.getContext("2d");
+
+        file.onchange = () => {
+  if (!file.files.length) return;
+  audio.src = URL.createObjectURL(file.files[0]);
+};
+
+let audioCtx;
+let analyzer;
+let data;
+
+// Stores past audio frames to create the 3D stacked depth
+const history = [];
+const maxRows = 35; // Number of stacked wave lines
+
+audio.onplay = () => {
+  if (!audioCtx) {
+    audioCtx = new AudioContext();
+    const source = audioCtx.createMediaElementSource(audio);
+    analyzer = audioCtx.createAnalyser();
+    source.connect(analyzer);
+    analyzer.connect(audioCtx.destination);
+    
+    analyzer.fftSize = 256; // Gives 128 data points for smooth peaks
+    data = new Uint8Array(analyzer.frequencyBinCount);
+    draw();
+  }
+  audioCtx.resume();
+};
+
+function draw() {
+  analyzer.getByteFrequencyData(data);
+
+  history.unshift(new Uint8Array(data));
+  if (history.length > maxRows) {
+    history.pop();
+  }
+
+  ctx.fillStyle = "#000000";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  const centerX = canvas.width / 2;
+  const startY = 140; 
+  const rowSpacing = 4.5; 
+
+  
+  for (let row = history.length - 1; row >= 0; row--) {
+    const waveData = history[row];
+    const baseY = startY + row * rowSpacing;
+
+   
+    const opacity = 1 - (row / maxRows) * 0.65;
+    ctx.strokeStyle = `rgba(255, 255, 255, ${opacity})`;
+    ctx.fillStyle = "#000000"; 
+    ctx.lineWidth = 1.2;
+
+    ctx.beginPath();
+
+    const usableBins = Math.floor(waveData.length * 0.7);
+    const step = centerX / usableBins;
+
+    ctx.moveTo(0, baseY);
+
+    for (let i = usableBins - 1; i >= 0; i--) {
+      const x = centerX - i * step;
+      const edgeTaper = Math.pow(1 - i / usableBins, 1.5);
+      const height = (waveData[i] / 255) * 95 * edgeTaper;
+      ctx.lineTo(x, baseY - height);
+    }
+
+    for (let i = 0; i < usableBins; i++) {
+      const x = centerX + i * step;
+      const edgeTaper = Math.pow(1 - i / usableBins, 1.5);
+      const height = (waveData[i] / 255) * 95 * edgeTaper;
+      ctx.lineTo(x, baseY - height);
+    }
+
+   
+    ctx.lineTo(canvas.width, baseY);
+    ctx.lineTo(canvas.width, canvas.height);
+    ctx.lineTo(0, canvas.height);
+    ctx.closePath();
+
+    ctx.fill();  
+    ctx.stroke(); 
+  }
+
+  requestAnimationFrame(draw);
+}
+    </script>
+</body>
+</html>
